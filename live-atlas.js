@@ -1,5 +1,14 @@
 (() => {
   if (!/^https?:$/.test(location.protocol)) return;
+  if (window.LIMBO_ENGINEERING_BUILD) {
+    const status = document.getElementById("footerStatus");
+    if (status) {
+      const hash = window.LIMBO_ENGINEERING_BUILD;
+      status.textContent = "Engineering · " + status.textContent.replace(/^Snapshot · /, "") + " · " + hash.slice(0, 8);
+      status.title = "Saved place SHA-256: " + hash;
+    }
+    return;
+  }
   const interval = 15000;
   const retryAfter = 45000;
   const attemptKey = "limbo-atlas-refresh";

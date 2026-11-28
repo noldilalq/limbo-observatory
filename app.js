@@ -41,6 +41,14 @@
         })[ch],
     );
   const byId = new Map(data.nodes.map((n) => [n.id, n]));
+  const previousPaths = new Map(Object.entries(window.LIMBO_PREVIOUS_PATHS || {}));
+  const optionalPackages = window.LIMBO_OPTIONAL_PACKAGES || [];
+  const aliasSearch = new Map();
+  const redirectedIds = new Map();
+  for (const [current, previous] of previousPaths) {
+    aliasSearch.set(current, previous.map((p) => p.id + " " + p.path).join(" ").toLowerCase());
+    for (const row of previous) redirectedIds.set(row.id, current);
+  }
   const scripts = data.nodes.filter((n) => n.kind === "script");
   const sectors = data.nodes.filter((n) => n.parent === data.root);
   const edges = data.edges;
@@ -1061,6 +1069,12 @@
       ) +
       "</p>";
     if (script) {
+      const previous = previousPaths.get(n.id);
+      if (previous?.length) {
+        html += '<details class="previous-paths"><summary>Previous paths (' + previous.length + ')</summary><ul>' +
+          previous.map((p) => '<li><strong>' + (p.change === "merged" ? "Merged" : "Moved") + ' · ' + esc(p.id) +
+            '</strong><span>' + esc(p.path) + '</span></li>').join("") + '</ul></details>';
+      }
       const list = adjacency.get(n.id) || [];
       for (const [label, index] of [
         ["Outgoing", 0],
@@ -1321,12 +1335,26 @@
   function results() {
     const q = input.value.trim().toLowerCase(),
       parts = q.split(/\s+/).filter(Boolean);
+    const matchingPackages = optionalPackages.filter((p) => {
+      if (!q) return true;
+      return p.members.some(([id, relative]) => {
+        const text = (p.name + " " + id + " " + p.root + "." + relative).toLowerCase();
+        return parts.every((part) => text.includes(part));
+      });
+    });
+    $("optionalPackages").hidden = !matchingPackages.length;
+    $("optionalPackageLinks").innerHTML = matchingPackages.map((p) => {
+      const url = "https://github.com/noldilalq/LIMBO/blob/main/" + p.asset.split("/").map(encodeURIComponent).join("/");
+      return '<a class="result" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer"><span class="item"><strong>' +
+        esc(p.name) + '</strong><small>' + fmt(p.scripts) + ' scripts · ' + fmt(p.instances) +
+        ' instances</small></span><span class="rhs">RBXM ↗</span></a>';
+    }).join("");
     const source = q ? searchable : listing ? scripts : sectorRows;
     const ranked = [];
     for (const n of source) {
       const name = n.name.toLowerCase(),
         path = (n.path || n.id).toLowerCase(),
-        hay = name + " " + path + " " + n.id.toLowerCase();
+        hay = name + " " + path + " " + n.id.toLowerCase() + " " + (aliasSearch.get(n.id) || "");
       if (!parts.every((t) => hay.includes(t))) continue;
       const rank = q
         ? name === q
@@ -1464,8 +1492,9 @@
   });
   rebuildRoutes();
   resize();
-  const initial =
+  const requested =
     new URLSearchParams(location.search).get("node") || location.hash.slice(1);
+  const initial = byId.has(requested) ? requested : redirectedIds.get(requested);
   const reloadViewKey = "limbo-refresh-view";
   window.addEventListener("limbo:before-refresh", () => {
     try {
@@ -1478,7 +1507,14 @@
     }
   });
   if (byId.has(initial)) select(initial, { url: false });
-  else invalidate();
+  else {
+    invalidate();
+    if (requested && optionalPackages.some((p) => p.members.some(([id]) => id === requested))) {
+      openLibrary(true);
+      input.value = requested;
+      results();
+    }
+  }
   try {
     const saved = JSON.parse(sessionStorage.getItem(reloadViewKey));
     sessionStorage.removeItem(reloadViewKey);
